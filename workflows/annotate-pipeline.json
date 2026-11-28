@@ -1,1 +1,244 @@
-{"active":false,"connections":{"Build plan (Code)":{"main":[[{"index":0,"node":"Render (Execute Command)","type":"main"}]]},"Render (Execute Command)":{"main":[[{"index":0,"node":"Respond with video","type":"main"}]]},"Transcribe (Execute Command)":{"main":[[{"index":0,"node":"Build plan (Code)","type":"main"}]]},"Webhook — new annotation job":{"main":[[{"index":0,"node":"Transcribe (Execute Command)","type":"main"}]]}},"name":"Auto-Annotator Pipeline","nodes":[{"id":"a1b2c3d4-0001-4000-8000-000000000001","name":"Webhook — new annotation job","parameters":{"httpMethod":"POST","options":{},"path":"annotate","responseMode":"responseNode"},"position":[0,0],"type":"n8n-nodes-base.webhook","typeVersion":2,"webhookId":"annotate"},{"id":"a1b2c3d4-0002-4000-8000-000000000002","name":"Transcribe (Execute Command)","parameters":{"command":"cd /opt/auto-annotator && python engine/transcribe.py --audio {{ $binary.audio.data }} --out /tmp/words.json"},"position":[240,0],"type":"n8n-nodes-base.executeCommand","typeVersion":1},{"id":"a1b2c3d4-0003-4000-8000-000000000003","name":"Build plan (Code)","parameters":{"jsCode":"// Reads words.json + the solution script, keys each solution line to the\n// exact moment the teacher says it, and writes plan.json.\n// (In the reference implementation this step is authored with the help of\n// an AI agent that reads the transcript; the output format is fixed:\n// lines with segments and keys = [time, segment-index].)\nconst words = JSON.parse($input.first().json.wordsJson);\nconst script = $input.first().json.script; // [{text, y, size}]\nconst lines = script.map((s, i) => {\n  const startWord = words.find(w => s.text.toLowerCase().includes(w.word.toLowerCase()));\n  return { name: 'S' + (i + 1), x: 140, y: s.y, size: s.size,\n    segments: [{ items: [['t', s.text]] }],\n    keys: [[startWord ? startWord.start : 0, 0], [startWord ? startWord.end + 2 : 5, 1]] };\n});\nreturn [{ json: { plan: { lines } } }];"},"position":[480,0],"type":"n8n-nodes-base.code","typeVersion":2},{"id":"a1b2c3d4-0004-4000-8000-000000000004","name":"Render (Execute Command)","parameters":{"command":"cd /opt/auto-annotator && python engine/annotate.py --plan /tmp/plan.json --audio {{ $binary.audio.data }} --out /tmp/annotated.mp4"},"position":[720,0],"type":"n8n-nodes-base.executeCommand","typeVersion":1},{"id":"a1b2c3d4-0005-4000-8000-000000000005","name":"Respond with video","parameters":{"options":{"responseCode":200},"respondWith":"binary"},"position":[960,0],"type":"n8n-nodes-base.respondToWebhook","typeVersion":1.4}],"settings":{},"tags":[]}
+{
+  "name": "Auto-Annotator \u2014 question + voice to annotated video",
+  "nodes": [
+    {
+      "id": "w1",
+      "name": "New annotation job",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "annotate",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "w2",
+      "name": "Save question image",
+      "type": "n8n-nodes-base.writeBinaryFile",
+      "typeVersion": 1,
+      "position": [
+        500,
+        300
+      ],
+      "parameters": {
+        "fileName": "/tmp/annotate-job/question.jpg",
+        "dataPropertyName": "question"
+      }
+    },
+    {
+      "id": "w3",
+      "name": "Save narration audio",
+      "type": "n8n-nodes-base.writeBinaryFile",
+      "typeVersion": 1,
+      "position": [
+        760,
+        300
+      ],
+      "parameters": {
+        "fileName": "/tmp/annotate-job/narration.mp3",
+        "dataPropertyName": "audio"
+      }
+    },
+    {
+      "id": "w4",
+      "name": "Save script",
+      "type": "n8n-nodes-base.writeBinaryFile",
+      "typeVersion": 1,
+      "position": [
+        1020,
+        300
+      ],
+      "parameters": {
+        "fileName": "/tmp/annotate-job/script.json",
+        "dataPropertyName": "script"
+      }
+    },
+    {
+      "id": "w5",
+      "name": "Transcribe",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        1280,
+        300
+      ],
+      "parameters": {
+        "command": "cd /home/hatch/workspace/pw-annotation-assignment && /home/hatch/workspace/video-production/venv/bin/python engine/transcribe.py --audio /tmp/annotate-job/narration.mp3 --out /tmp/annotate-job/words.json"
+      }
+    },
+    {
+      "id": "w6",
+      "name": "Build plan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Build plan \u2014 n8n Code node.\n// Reads the Whisper transcript (words.json) and the solution script\n// (script.json), keys each solution line to the exact moment the teacher\n// says it, and writes plan.json for the render engine.\n// Runs with NODE_FUNCTION_ALLOW_BUILTIN=fs (self-hosted n8n).\n//\n// How the timing is found (the \"thinking\" step):\n//   1. The question is read first in every narration, so match the\n//      question's own words against the transcript and start the cursor\n//      where the question ends \u2014 solution lines never match the question.\n//   2. Each line's START is the densest window for its first tokens\n//      (fewest filler words between them), not the first occurrence.\n//   3. Each line's END is its last matched token, capped at the next\n//      line's start and at 12s after its start \u2014 lines can't swallow the\n//      next line's words, because consecutive lines share the same tokens.\n\nconst fs = require('fs');\nconst JOB = '/tmp/annotate-job';\n\nconst words = JSON.parse(fs.readFileSync(JOB + '/words.json', 'utf8')).words;\nconst script = JSON.parse(fs.readFileSync(JOB + '/script.json', 'utf8'));\n\n// ---------- notation parsing (same rules as the browser tool) ----------\n// \"x^2\" -> sup, \"x_2\" -> sub. Segments split on \" = \", separator kept at the\n// start of the following segment.\nfunction parseItems(text) {\n  const items = [];\n  let buf = '';\n  const flush = () => { if (buf) { items.push(['t', buf]); buf = ''; } };\n  for (let i = 0; i < text.length; i++) {\n    const c = text[i];\n    if (c === '^' || c === '_') {\n      flush();\n      const kind = c === '^' ? 'sup' : 'sub';\n      let tok = '';\n      if (text[i + 1] === '{') {\n        const e = text.indexOf('}', i + 2);\n        tok = text.slice(i + 2, e); i = e;\n      } else { tok = text[i + 1] || ''; i = i + 1; }\n      items.push([kind, tok]);\n    } else buf += c;\n  }\n  flush();\n  return items;\n}\nconst plain = (items) => items.map((it) => it[1]).join('');\n\nfunction splitSegments(text) {\n  const parts = text.split(' = ');\n  const segs = [parts[0]];\n  for (let i = 1; i < parts.length; i++) segs.push(' = ' + parts[i]);\n  return segs.map((s) => ({ items: parseItems(s) }));\n}\n\n// ---------- transcript matching ----------\nconst WORD_NUM = { zero: '0', one: '1', two: '2', three: '3', four: '4',\n  five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10',\n  square: '2', squared: '2', cube: '3', cubed: '3' };\nfunction norm(w) {\n  w = (w || '').toLowerCase().replace(/[^a-z0-9]/g, '');\n  return WORD_NUM[w] || w;\n}\n// content tokens of a text: the numbers / letters that are actually said\nfunction contentTokens(text) {\n  const toks = [];\n  for (const raw of text.replace(/\\^/g, ' ').replace(/_/g, ' ').split(/[^A-Za-z0-9]+/)) {\n    const t = norm(raw);\n    if (t && t !== 'answer' && t !== 'option') toks.push(t);\n  }\n  return toks;\n}\nconst normWords = words.map((w) => norm(w.word));\n\n// 1. where does the question end? Match the question's tokens in order.\nfunction matchTokens(tokens, fromIdx) {\n  let idx = fromIdx;\n  let first = null, last = null;\n  for (const tok of tokens) {\n    let found = -1;\n    for (let i = idx; i < normWords.length; i++) {\n      if (normWords[i] === tok) { found = i; break; }\n    }\n    if (found < 0) break;\n    if (first === null) first = found;\n    last = found;\n    idx = found + 1;\n  }\n  return { first, last };\n}\nconst qToks = contentTokens(script.question + ' ' + (script.options || []).join(' '));\nconst qMatch = matchTokens(qToks, 0);\nlet cursor = 0;\nif (qMatch.last !== null) cursor = qMatch.last + 1;\n\n// 2. each line's START: densest window for its first 3 tokens.\nfunction findStart(tokens, fromIdx) {\n  const head = tokens.slice(0, 3);\n  let best = null;\n  for (let i = fromIdx; i < normWords.length; i++) {\n    if (normWords[i] !== head[0]) continue;\n    // walk the head tokens forward from i\n    let idx = i, last = i, matched = 1;\n    for (let k = 1; k < head.length; k++) {\n      let found = -1;\n      for (let j = idx + 1; j < normWords.length; j++) {\n        if (normWords[j] === head[k]) { found = j; break; }\n      }\n      if (found < 0) break;\n      matched++;\n      last = found;\n      idx = found;\n    }\n    const fillers = (last - i + 1) - matched;\n    const score = matched * 2 - fillers * 0.5 - (words[last].start - words[i].start) * 0.1;\n    if (!best || score > best.score) best = { idx: i, score };\n  }\n  return best ? best.idx : -1;\n}\n\nconst RED = [193, 39, 45, 255];\nconst starts = [];\nlet scan = cursor;\nscript.lines.forEach((ln) => {\n  const toks = contentTokens(ln.text);\n  const s = findStart(toks, scan);\n  starts.push(s < 0 ? null : s);\n  if (s >= 0) scan = s + 1;\n});\n\n// 3. each line's END: last token matched within 12s of its start and\n//    before the next line's start.\nconst lines = [];\nscript.lines.forEach((ln, li) => {\n  const isAnswerLine = ln.text.indexOf('Answer:') === 0;\n  const isResultLine = li === script.lines.length - 2;\n  let segs = splitSegments(ln.text);\n  if (isResultLine) {\n    const last = segs[segs.length - 1];\n    const lastText = plain(last.items);\n    const m = lastText.match(/^(.*?)([0-9]+)\\s*$/);\n    if (m && m[1]) {\n      segs[segs.length - 1] = { items: parseItems(m[1]) };\n      segs.push({ items: parseItems(m[2]), color: RED });\n    }\n  }\n  if (isAnswerLine) {\n    const m = ln.text.match(/^(.*?Option\\s+)(\\([A-D]\\))\\s*$/);\n    if (m) {\n      segs = [\n        { items: parseItems(m[1]) },\n        { items: parseItems(m[2]), name: script.answer.replace(/[()]/g, '') },\n      ];\n    }\n  }\n  const toks = contentTokens(ln.text);\n  let startT, endT;\n  const sIdx = starts[li];\n  const nextStartT = (li + 1 < starts.length && starts[li + 1] !== null)\n    ? words[starts[li + 1]].start : Infinity;\n  if (sIdx === null) {\n    startT = (lines.length ? lines[lines.length - 1].keys.slice(-1)[0][0] : 0) + 0.5;\n    endT = startT + 2.0;\n  } else {\n    startT = words[sIdx].start;\n    const limit = Math.min(startT + 12, nextStartT);\n    let idx = sIdx, lastT = startT;\n    for (const tok of toks) {\n      let found = -1;\n      for (let j = idx; j < normWords.length; j++) {\n        if (words[j].start > limit) break;\n        if (normWords[j] === tok) { found = j; break; }\n      }\n      if (found < 0) break;\n      lastT = words[found].end;\n      idx = found + 1;\n    }\n    endT = Math.max(lastT, startT + 0.8);\n  }\n  const totalChars = segs.reduce((a, s) => a + plain(s.items).length, 0) || 1;\n  const keys = [[+startT.toFixed(2), 0]];\n  let acc = 0;\n  for (let i = 0; i < segs.length - 1; i++) {\n    acc += plain(segs[i].items).length;\n    keys.push([+(startT + (endT - startT) * acc / totalChars).toFixed(2), i + 1]);\n  }\n  keys.push([+endT.toFixed(2), segs.length]);\n  lines.push({\n    name: 'S' + (li + 1), x: 140, y: ln.y, size: ln.size,\n    segments: segs, keys,\n  });\n});\n\nconst lastLine = lines[lines.length - 1];\nconst circleAt = lastLine.keys[lastLine.keys.length - 1][0];\nconst plan = {\n  title: script.question,\n  background: { type: 'image', path: 'question.jpg' },\n  lines,\n  answer: {\n    line: lastLine.name,\n    span: script.answer.replace(/[()]/g, ''),\n    circle_at: circleAt,\n    check_at: +(circleAt + 0.6).toFixed(2),\n  },\n  thank_you_at: +(circleAt + 1.0).toFixed(2),\n  duration: +(words[words.length - 1].end + 1.0).toFixed(2),\n};\nfs.writeFileSync(JOB + '/plan.json', JSON.stringify(plan, null, 2));\n\nreturn [{\n  json: {\n    planFile: JOB + '/plan.json',\n    lines: lines.length,\n    duration: plan.duration,\n    answer: script.answer,\n    circle_at: circleAt,\n    lineStarts: lines.map((l) => l.keys[0][0]),\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "w7",
+      "name": "Render",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        1800,
+        300
+      ],
+      "parameters": {
+        "command": "cd /home/hatch/workspace/pw-annotation-assignment && /home/hatch/workspace/video-production/venv/bin/python engine/annotate.py --plan /tmp/annotate-job/plan.json --audio /tmp/annotate-job/narration.mp3 --out /tmp/annotate-job/annotated.mp4"
+      }
+    },
+    {
+      "id": "w8",
+      "name": "Load video",
+      "type": "n8n-nodes-base.readBinaryFile",
+      "typeVersion": 1,
+      "position": [
+        2060,
+        300
+      ],
+      "parameters": {
+        "filePath": "/tmp/annotate-job/annotated.mp4"
+      }
+    },
+    {
+      "id": "w9",
+      "name": "Respond with video",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        2320,
+        300
+      ],
+      "parameters": {
+        "respondWith": "binary",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "note1",
+      "name": "Setup note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        240,
+        80
+      ],
+      "parameters": {
+        "content": "## Auto-Annotator \u2014 n8n pipeline\nWebhook (multipart: question image + narration audio + script.json) \u2192 save inputs \u2192 Whisper transcribe \u2192 build plan from word timings \u2192 render engine \u2192 MP4 back.\n\nSelf-hosted only: needs the Execute Command node + NODE_FUNCTION_ALLOW_BUILTIN=fs for the Build plan node, and the engine at ~/workspace/pw-annotation-assignment.",
+        "height": 180,
+        "width": 700,
+        "color": 5
+      }
+    }
+  ],
+  "connections": {
+    "New annotation job": {
+      "main": [
+        [
+          {
+            "node": "Save question image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save question image": {
+      "main": [
+        [
+          {
+            "node": "Save narration audio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save narration audio": {
+      "main": [
+        [
+          {
+            "node": "Save script",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save script": {
+      "main": [
+        [
+          {
+            "node": "Transcribe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transcribe": {
+      "main": [
+        [
+          {
+            "node": "Build plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build plan": {
+      "main": [
+        [
+          {
+            "node": "Render",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render": {
+      "main": [
+        [
+          {
+            "node": "Load video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load video": {
+      "main": [
+        [
+          {
+            "node": "Respond with video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "saveExecutionProgress": true,
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {}
+}
