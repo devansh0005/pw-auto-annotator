@@ -10,8 +10,8 @@ from docx.shared import Pt, RGBColor
 OUT = "/home/hatch/workspace/pw-annotation-assignment/submission-doc.docx"
 
 # Set these once the repo is live; until then the doc shows the placeholder lines.
-REPO_URL = None        # e.g. "https://github.com/devansh0005/pw-auto-annotator"
-TOOL_URL = None        # e.g. "https://devansh0005.github.io/pw-auto-annotator/"
+REPO_URL = "https://github.com/devansh0005/pw-auto-annotator"
+TOOL_URL = "https://devansh0005.github.io/pw-auto-annotator/"
 DEMO_URL = "https://drive.google.com/file/d/1cCSKASibaPHXsMAefbQSKIdiLOpXhdIz/view?usp=drivesdk"
 
 doc = docx.Document()
