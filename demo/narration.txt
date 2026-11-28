@@ -1,0 +1,9 @@
+Every PhysicsWallah teacher does this live — reads a question, and writes the solution on the board while explaining it.
+Doing it by hand, for every video, takes hours. So I built a system that does it automatically.
+You give it two things — the question image, and the teacher's voice.
+First, Whisper listens to the audio, and writes down every word, with the exact second it was spoken.
+Then the system plans the writing — which line goes on the board, and at which moment.
+Finally, it draws each step in handwriting, in sync with the voice, and circles the answer.
+This is the web tool — upload the question and the audio, build the plan, preview it live, and export the video.
+And the same engine runs in Python — one command turns a question and a voice note into a finished video.
+Here is what it produces.
