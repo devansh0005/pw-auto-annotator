@@ -135,7 +135,12 @@ class Renderer:
     def build_background(self, bg):
         if bg["type"] == "image":
             img = Image.open(bg["path"]).convert("RGB")
-            return img.resize((W, H), Image.LANCZOS)
+            # fit the board into 1920x1080 preserving aspect, centred on white
+            s = min(W / img.width, H / img.height)
+            img = img.resize((int(img.width * s), int(img.height * s)), Image.LANCZOS)
+            board = Image.new("RGB", (W, H), WHITE[:3])
+            board.paste(img, ((W - img.width) // 2, (H - img.height) // 2))
+            return board
         # pw-slide: white board, faded watermark, logo top-right,
         # question + options in a clean sans font.
         slide = Image.new("RGB", (W, H), WHITE[:3])
