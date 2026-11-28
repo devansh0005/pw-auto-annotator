@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+out/
+.DS_Store
+demo/*-slideshow.mp4
+demo/*-clip.mp4
+demo/end-card.mp4
+demo/test_sheet.jpg
