@@ -11,7 +11,7 @@ OUT = "/home/hatch/workspace/pw-annotation-assignment/submission-doc.docx"
 
 # Set these once the repo is live; until then the doc shows the placeholder lines.
 REPO_URL = "https://github.com/devansh0005/pw-auto-annotator"
-TOOL_URL = "https://devansh0005.github.io/pw-auto-annotator/"
+TOOL_URL = "https://drive.google.com/file/d/1xI7nzT2Ukj-1XuuLZWsAQQL43pl5HPkI/view?usp=drivesdk"
 DEMO_URL = "https://drive.google.com/file/d/1cCSKASibaPHXsMAefbQSKIdiLOpXhdIz/view?usp=drivesdk"
 
 doc = docx.Document()
@@ -98,31 +98,43 @@ r.bold = True
 add_link(p, DEMO_URL, DEMO_URL)
 if TOOL_URL:
     p = doc.add_paragraph(style="List Number")
-    r = p.add_run("Live tool / project link: ")
+    r = p.add_run("The tool — n8n workflow, recorded running (86 seconds): ")
     r.bold = True
     add_link(p, TOOL_URL, TOOL_URL)
 else:
     numbered("Live tool / project link: [link added once the site is published]")
 
 h("How it works", level=1)
+body("The tool is a real n8n workflow (workflows/annotate-pipeline.json in the "
+     "repository) — nine nodes, tested end to end. One webhook call takes the "
+     "question image, the narration audio and the solution script; n8n saves the "
+     "inputs, transcribes, builds the plan, renders, and returns the finished MP4. "
+     "The recording above shows the workflow, the successful run (every node green, "
+     "56 seconds), and the video it produced.")
 bullet("Whisper (faster-whisper, local) listens to the narration and writes "
          "down every word with a start and end time (engine/transcribe.py → words.json).",
          bold_prefix="Transcribe — ")
 bullet("Each solution line is split into segments, and each segment gets a "
          "timestamp — the moment the teacher says it (plan.json: lines → segments → "
-         "keys = [time, segment-index]).", bold_prefix="Plan — ")
-bullet("engine/annotate.py draws the question slide (same font, logo and faded "
-         "watermark as a real PW question image), then draws each line in handwriting "
-         "(Kalam font), revealing it segment by segment at the key times, with a pen dot "
-         "following the writing. The answer is circled after the working is done.",
+         "keys = [time, segment-index]). The plan builder (workflows/build-plan.js) "
+         "figures the timings out by itself: it first matches the question's own words "
+         "to find where the question ends, so the writing never starts while the "
+         "question is still being read; then it finds each line's densest window in "
+         "the transcript and caps it at the next line, so lines that share the same "
+         "words (x² + 1/x² appears in three lines) can't swallow each other.",
+         bold_prefix="Plan — ")
+bullet("engine/annotate.py draws the question image as the board (fitted, aspect "
+         "preserved), then draws each line in handwriting (Kalam font), revealing it "
+         "segment by segment at the key times, with a pen dot following the writing. "
+         "The answer is circled after the working is done.",
          bold_prefix="Render — ")
 bullet("ffmpeg combines the frames and the audio, loudness-normalised to −16 LUFS, "
          "into a 1920×1080, 30fps MP4.", bold_prefix="Mux — ")
-body("The live web tool runs the same rendering maths in JavaScript: upload a question "
-     "image and an audio narration, build the plan, preview it live in sync, and export "
-     "a real video file from the browser. The repository also contains an n8n workflow "
-     "blueprint (workflows/annotate-pipeline.json) — the same pipeline as an automation: "
-     "webhook → transcribe → plan → render → respond with the video.")
+body("A browser demo of the same rendering maths is also in the repository "
+     "(docs/, live at devansh0005.github.io/pw-auto-annotator): upload a question "
+     "image and an audio narration, build the plan, preview it live in sync, and "
+     "export a real video file from the browser. The n8n workflow is the tool; the "
+     "browser demo is the quick way to try it.")
 
 h("Example outputs (in the repository, examples/)", level=1)
 bullet("x + 1/x = 3 → x² + 1/x² = 7, option (B), 55s. Question slide rebuilt in "
