@@ -6,7 +6,10 @@ Built for the **PhysicsWallah AI Intern screening assignment** (2026–27 intake
 *"Build something that automatically produces the annotation layer — pen strokes, highlights,
 labels, drawings — synced to the audio, the way a teacher would do it by hand."*
 
-**Live tool:** https://devansh0005.github.io/pw-auto-annotator/
+**The tool — n8n workflow:** [`workflows/annotate-pipeline.json`](workflows/annotate-pipeline.json)
+— webhook → transcribe → plan → render → video. Run recording: https://drive.google.com/file/d/1xI7nzT2Ukj-1XuuLZWsAQQL43pl5HPkI/view?usp=drivesdk (86s — the workflow, the successful run, and the video it produced)
+**Browser demo:** https://devansh0005.github.io/pw-auto-annotator/ (same rendering math in
+JavaScript; handy to try, the n8n pipeline is the real tool)
 **Demo video:** https://drive.google.com/file/d/1cCSKASibaPHXsMAefbQSKIdiLOpXhdIz/view?usp=drivesdk
 (85s — the tool, the engine, and the finished algebra video it produces)
 
@@ -60,9 +63,38 @@ JavaScript: it draws the slide on canvas, plays the audio, reveals each line in 
 a real video file (`canvas.captureStream` + `MediaRecorder`). Its word timing comes from the plan's
 line timings; the production engine uses real Whisper timestamps.
 
-**Orchestration:** [`workflows/annotate-pipeline.json`](workflows/annotate-pipeline.json) is the same
-pipeline as an n8n workflow (webhook → transcribe → plan → render → respond) — import it into n8n to
-run the system as an automation. The Python engine in `engine/` is the reference implementation.
+## The tool: n8n workflow
+
+[`workflows/annotate-pipeline.json`](workflows/annotate-pipeline.json) is the pipeline as a real,
+executable n8n workflow — 9 nodes, tested end to end on the algebra question:
+
+```
+webhook (multipart: question.jpg + narration.mp3 + script.json)
+  → Save question image · Save narration audio · Save script
+  → Transcribe (Execute Command → engine/transcribe.py, Whisper word timings)
+  → Build plan (Code node: matches each solution line to the words that say
+    it, splits lines into segments, keys the reveal, circles the answer)
+  → Render (Execute Command → engine/annotate.py)
+  → Load video · Respond with video (the finished MP4, back over HTTP)
+```
+
+Run it (self-hosted n8n only — it needs the Execute Command node, which n8n Cloud
+does not offer):
+
+```bash
+# n8n needs filesystem access for the Build plan node:
+NODE_FUNCTION_ALLOW_BUILTIN=fs n8n start
+# import workflows/annotate-pipeline.json, activate it, then:
+curl -X POST http://localhost:5678/webhook/annotate \
+  -F question=@workflows/algebra-question.jpg \
+  -F audio=@examples/algebra-narration.mp3 \
+  -F script=@workflows/algebra-script.json \
+  --output annotated.mp4
+```
+
+`script.json` is the teacher's input: the question, the options, the answer letter, and
+the solution lines in plain text (`x^2` for superscripts). The workflow derives every
+timestamp from the narration itself — no hand-written timings anywhere.
 
 ## Run the engine
 
@@ -105,7 +137,11 @@ pw-auto-annotator/
 │   ├── algebra-question.jpg / pw_logo.png / pw_watermark.png
 │   └── *-solution.mp4   # the three finished videos
 ├── workflows/
-│   └── annotate-pipeline.json   # n8n orchestration blueprint
+│   ├── annotate-pipeline.json   # the n8n workflow (executable, tested)
+│   ├── build-plan.js            # the Build plan node's code (same file, inlined)
+│   ├── algebra-script.json      # example webhook input: question + lines
+│   ├── algebra-question.jpg     # example webhook input: the question image
+│   └── n8n-run/                 # screenshots + recording of a real execution
 └── README.md
 ```
 
@@ -115,6 +151,9 @@ pw-auto-annotator/
   (Noto Sans, PW logo and watermark extracted from the question image supplied for the assignment).
 - The teacher's own voice note is used untouched in the distance example (only loudness-normalised);
   a new question needs a matching new voice note — audio cannot be reused for different words.
+- The engine draws lines on the uploaded question image (fitted, aspect preserved). The distance
+  example's square-root steps were rendered by a separate one-off script — the engine's item kinds
+  are text / superscript / subscript for now, radicals are a known gap.
 - Kalam is licensed under the SIL Open Font License 1.1.
 
 Built by **Devansh Mittal** — Nov 2026.
