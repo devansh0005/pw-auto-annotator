@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Auto-Annotator — Automated Annotation System</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Kalam:wght@700&family=Noto+Sans:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap">
+    <div class="brand">
+      <div class="logo">Aa</div>
+      <div>
+        <h1>Auto-Annotator</h1>
+        <p>Automated Annotation System &middot; question image + narration &rarr; annotated video</p>
+      </div>
+    </div>
+    <div class="badge">PW AI Intern &middot; Screening Assignment</div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="intro">
+    <h2>Give it a question and a teacher&rsquo;s voice. It writes the solution — on its own, in sync.</h2>
+    <p>Teachers annotate live while they narrate: writing steps, circling the answer. This tool automates that.
+    Upload a question image and an audio narration, and it produces the annotation layer — pen strokes,
+    highlights, the circled answer — timed to the exact words being spoken. Everything below runs
+    <strong>in your browser</strong>; the production engine that renders the final MP4 lives in the
+    <a href="https://github.com/devansh0005/pw-auto-annotator" target="_blank" rel="noopener">GitHub repo</a>.</p>
+  </section>
+
+  <div class="grid">
+    <!-- ============ LEFT: INPUTS ============ -->
+    <section class="card inputs">
+      <h3>1 &middot; Inputs</h3>
+
+      <label class="field">Question image
+        <input type="file" id="imgInput" accept="image/*">
+      </label>
+      <label class="field">Narration audio
+        <input type="file" id="audioInput" accept="audio/*">
+      </label>
+      <div class="row">
+        <button id="loadSample" class="btn ghost">Load sample &mdash; algebra question</button>
+        <span id="sampleNote" class="hint"></span>
+      </div>
+
+      <label class="field">Question text (shown on the slide)
+        <input type="text" id="qText" value="If x + 1/x = 3, find the value of x² + 1/x².">
+      </label>
+      <label class="field">Options (one per line)
+        <textarea id="qOptions" rows="4">(A) 5
+(B) 7
+(C) 9
+(D) 11</textarea>
+      </label>
+
+      <h3 class="sub">2 &middot; Solution lines</h3>
+      <p class="hint">Write with <code>^2</code> for a superscript, e.g. <code>x^2</code>. Each line gets a
+      start/end time in seconds — the moment the teacher starts and finishes saying it.</p>
+      <div id="linesEditor"></div>
+      <div class="row">
+        <button id="addLine" class="btn ghost">+ Add line</button>
+        <button id="autoTime" class="btn ghost">Auto-time from audio length</button>
+      </div>
+
+      <h3 class="sub">3 &middot; Run</h3>
+      <div class="row">
+        <button id="buildPlan" class="btn primary">Build annotation plan</button>
+        <button id="previewBtn" class="btn primary" disabled>&#9654; Preview</button>
+        <button id="exportBtn" class="btn" disabled>&#11015; Export video (.webm)</button>
+      </div>
+      <p class="hint" id="runHint">Load the sample (or your own files), then build the plan.</p>
+    </section>
+
+    <!-- ============ RIGHT: PIPELINE + PREVIEW ============ -->
+    <section class="card stage">
+      <h3>Pipeline</h3>
+      <ol id="steps" class="steps">
+        <li data-step="load"><span class="dot"></span><b>Load inputs</b><span class="st">waiting</span></li>
+        <li data-step="audio"><span class="dot"></span><b>Decode audio &amp; waveform</b><span class="st">waiting</span></li>
+        <li data-step="timing"><span class="dot"></span><b>Word timing</b><span class="st">waiting</span></li>
+        <li data-step="plan"><span class="dot"></span><b>Annotation plan</b><span class="st">waiting</span></li>
+        <li data-step="render"><span class="dot"></span><b>Render &amp; export</b><span class="st">waiting</span></li>
+      </ol>
+      <div id="log" class="log">Ready. Load the sample to see the full pipeline run.</div>
+
+      <h3 class="sub">Preview</h3>
+      <div class="canvas-wrap">
+        <canvas id="stage" width="1920" height="1080"></canvas>
+      </div>
+      <div class="transport">
+        <span id="timeLabel">0.0s / 0.0s</span>
+        <input type="range" id="seek" min="0" max="100" value="0" step="0.1">
+        <span id="durLabel"></span>
+      </div>
+      <p class="hint">Preview renders the same handwriting, on the same slide, in sync with the audio —
+      exactly what the engine renders frame-by-frame into the final MP4.</p>
+    </section>
+  </div>
+
+  <!-- ============ HOW IT WORKS ============ -->
+  <section class="card how">
+    <h3>How it works — every piece of the process</h3>
+    <div class="flow">
+      <div class="node"><b>1. Inputs</b><span>Question image (the board) + narration audio (the teacher)</span></div>
+      <div class="arrow">&rarr;</div>
+      <div class="node"><b>2. Whisper</b><span>Word-level transcription — every word gets a start/end time</span></div>
+      <div class="arrow">&rarr;</div>
+      <div class="node"><b>3. Plan</b><span>Each solution line is keyed to the words that say it (plan.json)</span></div>
+      <div class="arrow">&rarr;</div>
+      <div class="node"><b>4. Renderer</b><span>Handwriting (Kalam) drawn stroke-by-stroke, pen dot, circled answer</span></div>
+      <div class="arrow">&rarr;</div>
+      <div class="node"><b>5. ffmpeg</b><span>Frames + audio muxed, loudness-normalised to &minus;16 LUFS &rarr; MP4</span></div>
+    </div>
+    <div class="cols">
+      <div>
+        <h4>What the browser demo does</h4>
+        <p>Runs steps 1, 3, 4 and a live version of 5 right here: it draws the slide, plays the audio,
+        reveals each line exactly when it is spoken, and exports a real video file
+        (canvas + MediaRecorder). Word timing here is estimated from the plan&rsquo;s line timings;
+        the production engine uses real Whisper timestamps.</p>
+      </div>
+      <div>
+        <h4>What the Python engine does</h4>
+        <p><code>engine/transcribe.py</code> runs Whisper locally and writes <code>words.json</code>.
+        <code>engine/annotate.py</code> reads the plan, renders every frame in PIL at 1920&times;1080,
+        and muxes the audio with ffmpeg. That engine produced the three example videos in
+        <code>examples/</code> — including one narrated in the teacher&rsquo;s own recorded voice,
+        used untouched.</p>
+      </div>
+      <div>
+        <h4>Why it looks natural</h4>
+        <p>Lines appear <em>while</em> they are spoken, not before; the pen dot follows the writing;
+        superscripts sit where a teacher would put them; the answer gets circled only after the
+        working is complete. The timing comes from the words themselves, so the writing can never
+        drift away from the voice.</p>
+      </div>
+    </div>
+    <p class="repo-line">Full source, engine, examples and the n8n orchestration blueprint:
+      <a href="https://github.com/devansh0005/pw-auto-annotator" target="_blank" rel="noopener">github.com/devansh0005/pw-auto-annotator</a></p>
+  </section>
+
+  <footer>
+    Built by Devansh Mittal for the PhysicsWallah AI Intern screening assignment &middot; Nov 2026.
+    Question slide recreates the PW question-image style (Noto Sans, PW logo + watermark) for the demo.
+  </footer>
+</main>
+
+<audio id="audio" preload="auto"></audio>
+<script src="app.js"></script>
+</body>
+</html>
